@@ -3,7 +3,7 @@
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.min.mjs";
 const PDFJS_WORKER = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.worker.min.mjs";
 
-import { $, esc, fmtDate, fmtWhen, msg, call, adminGate } from "./admin-common.js?v=2026-11-07a";
+import { $, esc, fmtDate, fmtWhen, msg, call, adminGate } from "./admin-common.js?v=2026-11-23a";
 
 const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local
 const E = await adminGate();
@@ -377,6 +377,10 @@ function renderPreview() {
   const c = draft.course;
   const prev = current[c.id];
   const kept = keepIds(c, prev);
+  // Items an admin added by hand aren't in the syllabus, so a re-import keeps them.
+  const ids = new Set(c.items.map((i) => i.id));
+  const handAdded = prev ? prev.items.filter((i) => i.added && !ids.has(i.id)) : [];
+  handAdded.forEach((i) => c.items.push(i));
   const r = REG[c.id] || {};
   const d = diff(c, prev);
   const counts = {};
@@ -391,6 +395,7 @@ function renderPreview() {
       <div class="muted">${prev ? "Updates the existing course" : "New course"}</div>
     </div>
     <p>${esc(draft.summary)}</p>
+    ${handAdded.length ? `<p class="muted">✓ Kept ${handAdded.length} item${handAdded.length === 1 ? "" : "s"} an admin added by hand.</p>` : ""}
     ${kept ? `<p class="muted">✓ Matched ${kept} item${kept === 1 ? "" : "s"} to ${kept === 1 ? "its" : "their"} existing planner entr${kept === 1 ? "y" : "ies"} by title, so nothing is duplicated and checkmarks stay.</p>` : ""}
     <div class="chips">${Object.entries(counts).map(([k, n]) => `<span class="chipx">${n} ${k}${n > 1 ? "s" : ""}</span>`).join("")}
       ${prev ? `<span class="chipx add">+${d.added.length} new</span><span class="chipx chg">${d.changed.length} changed</span><span class="chipx del">${d.removed.length} removed</span>` : ""}</div>

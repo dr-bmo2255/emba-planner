@@ -39,6 +39,7 @@
     colloquium: { label: "Colloquium", tag: "Colloquium" },
     office: { label: "Office hrs & reviews", tag: "Office hrs" },
     event: { label: "Program events", tag: "Event" },
+    todo: { label: "My to-dos", tag: "To-do", checkable: true },
     team: { label: "Team meetings", tag: "Team" }
   };
   const HAS_REQ = new Set(["assignment", "exam", "case", "reading"]);
@@ -135,12 +136,15 @@
       (f.verify ? ' <span class="verify" title="' + esc(f.verify) + '">⚠ verify</span>' : "")).join("<br>");
   }
   let teams = D.teams || [];
+  // The student's own items (private, each tagged to a course or PROGRAM). Rebuilt into items by indexItems.
+  const mine = (D.me.items || []).slice();
   const itemById = {};
   const coursesWithItems = [];
   // (Re)builds team meeting items, the item index, and the course/team list. Called again after
   // any team change so the planner updates without a reload.
   function indexItems() {
-    for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === "team") items.splice(i, 1);
+    for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === "team" || items[i].mine) items.splice(i, 1);
+    mine.forEach((x) => items.push(Object.assign({}, x, { kind: x.type, mine: true })));
     Object.keys(REG).filter((k) => k.startsWith("TEAM-")).forEach((k) => delete REG[k]);
     teams.forEach((t) => { REG[PlannerTeams.teamKey(t)] = { code: t.name, name: "Team meetings", color: t.color, team: true }; });
     PlannerTeams.items(teams).forEach((it) => items.push(it));
@@ -185,6 +189,9 @@
   // A course added after the user last visited should show up, not stay hidden.
   const seen = new Set(load(STORE_PREFS, {}).knownCourses || []);
   coursesWithItems.forEach((id) => { if (!seen.has(id) && defaultCourses().includes(id)) prefs.courses.add(id); });
+  // Likewise a new type (e.g. "My to-dos"): show it unless the user already turned it off.
+  const knownKinds = load(STORE_PREFS, {}).knownKinds || Object.keys(KINDS).filter((k) => k !== "todo");
+  Object.keys(KINDS).forEach((k) => { if (!knownKinds.includes(k)) prefs.kinds.add(k); });
   if (!["cycle", "upcoming", "all"].includes(prefs.range)) prefs.range = defaults.range;
   let query = "";
 
@@ -204,7 +211,7 @@
     save(STORE_PREFS, {
       view: prefs.view, kinds: [...prefs.kinds], req: [...prefs.req], mode: [...prefs.mode],
       courses: [...prefs.courses], range: prefs.range, hideDone: prefs.hideDone, month: prefs.month,
-      compact: prefs.compact, knownCourses: coursesWithItems
+      compact: prefs.compact, knownCourses: coursesWithItems, knownKinds: Object.keys(KINDS)
     });
   }
   function setDone(id, on) {
@@ -459,6 +466,7 @@
       '<div class="coursecell">' + coursePill(it.course) + '<span class="metaflat">' + typeTag(it) + modeTag(it) + reqTag(it) + "</span></div>" +
       '<div class="typecell">' + typeTag(it) + "</div>" +
       '<div class="title"><div class="t">' + esc(it.title) + (it.verify ? ' <span class="verify" title="' + esc(it.verify) + '">⚠ verify</span>' : "") +
+      (it.mine ? ' <span class="mine-tag" title="Your own item: only you can see it">Mine</span>' : "") +
       (notes[it.id] ? ' <span class="has-note" title="You have a note on this">📝</span>' : "") + "</div>" +
       (subline(it) ? '<div class="sub">' + esc(subline(it)) + "</div>" : "") +
       (it.links && it.links.length ? '<div class="links">' + linksHtml(it) + "</div>" : "") + "</div>" +
@@ -655,7 +663,8 @@
       '<label>Note for everyone<textarea name="notes" rows="2" maxlength="1000">' + esc(it.notes || "") + "</textarea></label>";
     if (it.verify) f += '<label class="confirm-row"><input type="checkbox" name="confirmed"> Confirmed: remove the ⚠ "' + esc(it.verify) + '" flag</label>';
     else f += '<label>⚠ Flag for checking later <small>(optional)</small><input name="verify" maxlength="500" placeholder="e.g. Waiting for the professor to say group or individual"></label>';
-    f += '<div class="pv-actions"><button class="btn" type="submit">Save for everyone</button><span class="form-msg"></span></div></form></details>';
+    f += '<div class="pv-actions"><button class="btn" type="submit">Save for everyone</button>' +
+      '<button class="btn btn-ghost danger" type="button" data-item-del="' + esc(it.id) + '">Delete for everyone</button><span class="form-msg"></span></div></form></details>';
     return f;
   }
   function readItemEdit(f, it) {
@@ -672,6 +681,63 @@
     if (f.elements.confirmed && f.elements.confirmed.checked) changes.verify = null;
     if (f.elements.verify && val("verify").trim()) changes.verify = val("verify").trim();
     return changes;
+  }
+
+  // ---------- Add an item: your own (private), or for everyone in a course (admins) ----------
+  const MY_TYPES = [["assignment", "Assignment"], ["exam", "Exam"], ["reading", "Reading"], ["case", "Case"], ["todo", "To-do / reminder"]];
+  const ALL_TYPES = [["assignment", "Assignment"], ["exam", "Exam"], ["reading", "Reading"], ["case", "Case"], ["office", "Office hours / review"]];
+  function courseChoices() {
+    const ids = Object.keys(REG).filter((id) => /^MGT\d{3}$/.test(id));
+    const isMine = (id) => myCourses ? myCourses.includes(id) : !!courseById[id];
+    return ids.sort((a, b) => (isMine(a) ? 0 : 1) - (isMine(b) ? 0 : 1) || a.localeCompare(b));
+  }
+  /** The add form (no item) or the edit form for one of your own items. */
+  function itemFormHtml(it) {
+    const shown = [...prefs.courses].filter((id) => /^MGT\d{3}$/.test(id));
+    const cur = it ? it.course : shown.length === 1 ? shown[0] : courseChoices()[0];
+    const opt = (v, label, sel) => '<option value="' + esc(v) + '"' + (v === sel ? " selected" : "") + ">" + esc(label) + "</option>";
+    const admin = ME.role === "admin" && !it;
+    let f = '<form class="meet-form" data-item-form="' + (it ? esc(it.id) : "") + '">';
+    if (admin) f += '<div class="seg" role="radiogroup" aria-label="Who sees it">' +
+      '<label><input type="radio" name="scope" value="me" checked> Just me</label>' +
+      '<label><input type="radio" name="scope" value="all"> Everyone in the class <small>(admin)</small></label></div>';
+    f += '<label>Course<select name="course" required>' + courseChoices().map((id) => opt(id, courseNum(id) + " " + courseInfo(id).name + (courseById[id] ? "" : " (schedule only)"), cur)).join("") +
+      opt("PROGRAM", "Program / no course", cur) + "</select></label>" +
+      '<label>Type<select name="type" class="for-me">' + MY_TYPES.map(([v, l]) => opt(v, l, it ? it.type : "assignment")).join("") + "</select>" +
+      (admin ? '<select name="typeAll" class="for-all" hidden>' + ALL_TYPES.map(([v, l]) => opt(v, l, "assignment")).join("") + "</select>" : "") + "</label>" +
+      '<label>Title<input name="title" maxlength="200" required value="' + esc(it ? it.title : "") + '" placeholder="e.g. Study group prep for the final"></label>' +
+      '<div class="grid2f"><label>Date <small>(blank = no date yet)</small><input type="date" name="date" value="' + esc(it && it.date || "") + '"></label>' +
+      '<label>Time <small>(ET, optional)</small><input type="time" name="time" value="' + esc(it && it.time || "") + '"></label></div>';
+    if (admin) f += '<div class="for-all" hidden>' +
+      '<label>Points <small>(% of the course grade; blank = not specified)</small><input name="points" type="number" min="0" max="100" step="0.01"></label>' +
+      '<label>Group or individual<select name="mode">' + opt("", "Not yet specified", "") + opt("individual", "Individual", "") + opt("group", "Group", "") + "</select></label>" +
+      '<label>Requirement<select name="required">' + opt("true", "Required", "true") + opt("false", "Optional", "true") + "</select></label></div>";
+    f += '<label>Notes <small class="for-me">(only you can see these)</small>' + (admin ? '<small class="for-all" hidden>(everyone sees these)</small>' : "") +
+      '<textarea name="notes" rows="2" maxlength="1000">' + esc(it && it.notes || "") + "</textarea></label>" +
+      '<div class="pv-actions"><button class="btn" type="submit">' + (it ? "Save" : "Add to my planner") + "</button>" +
+      (it ? '<button class="btn btn-ghost danger" type="button" data-mine-del="' + esc(it.id) + '">Delete</button>' : "") +
+      '<span class="form-msg"></span></div></form>';
+    return f;
+  }
+  function addItemModal() {
+    openModal({ color: "var(--yale-blue)", html: '<h3 id="modal-title">Add an item</h3>' +
+      '<p class="muted-p">Add something to your own planner, tagged to a course. Only you see it, and it shows up in your calendar feeds too.' +
+      (ME.role === "admin" ? " As an admin you can also add it to a course for everyone." : "") + "</p>" + itemFormHtml(null) });
+  }
+  /** Saves one of your own items (the form and the chat both use this). Returns the planner item. */
+  async function addMine(data) {
+    const r = await api("POST", "/api/me/items", data);
+    mine.push(r.item);
+    indexItems();
+    return itemById[r.item.id];
+  }
+  // After adding, make sure the new item isn't hidden by the filters.
+  function reveal(it) {
+    prefs.courses.add(it.course); prefs.kinds.add(it.kind);
+    if (HAS_REQ.has(it.kind)) prefs.req.add(it.required === false ? "optional" : "required");
+    if (HAS_MODE.has(it.kind)) prefs.mode.add(it.mode || "unspecified");
+    renderFilters();
+    return matches(it) ? "" : " It's outside the dates you're showing; choose Full year to see it.";
   }
 
   function teamDetailHtml(it) {
@@ -700,9 +766,10 @@
     if (it.date) rows.push([k.due ? "Due" : "When", esc(fmtLongDate(it.date)) + (it.endDate ? " – " + esc(fmtLongDate(it.endDate)) : "") +
       (it.time ? "<br>" + esc(it.endTime ? fmtRange(it.time, it.endTime) : fmtTime(it.time)) + " ET" : "")]);
     else rows.push(["Due", "To be announced"]);
-    if (k.due) rows.push(["Points", it.points != null ? "<b>" + fmtPts(it.points) + "</b> of the course grade" : "Not specified"]);
-    if (HAS_MODE.has(it.kind)) rows.push(["Work", modeTag(it)]);
-    if (HAS_REQ.has(it.kind)) rows.push(["Requirement", reqTag(it)]);
+    if (it.mine) rows.push(["Added by", "You. Only you can see this item."]);
+    if (k.due && !it.mine) rows.push(["Points", it.points != null ? "<b>" + fmtPts(it.points) + "</b> of the course grade" : "Not specified"]);
+    if (HAS_MODE.has(it.kind) && !it.mine) rows.push(["Work", modeTag(it)]);
+    if (HAS_REQ.has(it.kind) && !it.mine) rows.push(["Requirement", reqTag(it)]);
     if (it.kind === "reading" || it.kind === "case") rows.push(["Prepare by", "Start of class" + (it.time ? ", " + esc(fmtTime(it.time)) : "")]);
     const fac = it.faculty || facultyFor(it.course);
     if (fac.length && it.course !== "PROGRAM") rows.push([fac.length > 1 ? "Faculty" : "Professor", facultyHtml(fac)]);
@@ -725,7 +792,7 @@
         (on ? "Completed. Uncheck to mark it not done." : "Mark as complete") + "</label>";
     }
     h += myNotesHtml(it);
-    h += adminEditHtml(it);
+    h += it.mine ? '<details class="admin-edit"><summary>✏️ Edit or delete</summary>' + itemFormHtml(it) + "</details>" : adminEditHtml(it);
     return h + "</div>";
   }
   function bundleHtml(e) {
@@ -894,6 +961,7 @@
       '<p class="muted-p"><a href="' + esc(combined + (combined.includes("?") ? "&" : "?") + "download=1") + '">Download a one-time .ics file</a> (won\'t update).</p></details>' +
       '<p class="muted-p">Calendar apps check for changes on their own schedule: Apple every few hours, Google about once a day. Your checkmarks stay in the planner. If a link ever leaks, reset your links from the account menu.</p></div>';
   }
+  $("#addItem").addEventListener("click", addItemModal);
   $("#addToCal").addEventListener("click", () => openModal({ html: calendarHtml("all"), color: "var(--yale-blue)" }));
   $("#modal").addEventListener("change", (e) => {
     if (e.target.name === "calscope") {
@@ -978,6 +1046,29 @@
     const t = e.target;
     const d = (sel) => { const el = t.closest("[" + sel + "]"); return el && el.getAttribute(sel); };
     let v;
+    if ((v = d("data-mine-del"))) {
+      const it = itemById[v];
+      if (!it || !confirm('Delete "' + it.title + '" from your planner? Its checkmark and your note go too.')) return;
+      try {
+        await api("DELETE", "/api/me/items/" + encodeURIComponent(v));
+        mine.splice(mine.findIndex((x) => x.id === v), 1);
+        done.delete(v); delete notes[v];
+        indexItems(); closeModal(); render(); toast("Deleted.");
+      } catch (x) { toast(x.message); }
+      return;
+    }
+    if ((v = d("data-item-del"))) {
+      const it = itemById[v];
+      if (!it || !confirm('Delete "' + it.title + '" for everyone in the class? You can undo it in Manage courses → Change history.')) return;
+      try {
+        await api("POST", "/api/admin/items/delete", { courseId: it.course, itemId: v });
+        const src = courseById[it.course].items;
+        src.splice(src.findIndex((x) => x.id === v), 1);
+        items.splice(items.findIndex((x) => x.id === v), 1);
+        indexItems(); closeModal(); render(); toast("Deleted for everyone. You can undo it in Manage courses.");
+      } catch (x) { toast(x.message); }
+      return;
+    }
     if (t.closest("[data-goto-teams]")) { closeModal(); prefs.view = "teams"; render(); return; }
     if (t.closest("[data-team-new]")) {
       openModal({ color: "var(--yale-blue)", html: '<h3 id="modal-title">Create a team</h3><form data-team-create class="meet-form">' +
@@ -1048,6 +1139,14 @@
   });
 
   document.addEventListener("change", (e) => {
+    const af = e.target.closest("[data-item-form]");
+    if (af && e.target.name === "scope") {
+      const all = e.target.value === "all";
+      af.querySelectorAll(".for-all").forEach((x) => { x.hidden = !all; });
+      af.querySelectorAll(".for-me").forEach((x) => { x.hidden = all; });
+      af.querySelector("button[type=submit]").textContent = all ? "Add for everyone" : "Add to my planner";
+      return;
+    }
     const f = e.target.closest("[data-meet-form]");
     if (f && e.target.name === "kind") {
       f.querySelector(".when-weekly").hidden = e.target.value !== "weekly";
@@ -1094,6 +1193,35 @@
       return;
     }
     const fail = (x) => { if (msgEl) { msgEl.textContent = x.message; msgEl.className = "form-msg err"; } };
+    if (f.matches("[data-item-form]")) {
+      e.preventDefault();
+      const v = (n) => (f.elements[n] ? f.elements[n].value.trim() : "");
+      const editId = f.dataset.itemForm;
+      const forAll = !editId && f.elements.scope && f.elements.scope.value === "all";
+      const data = { course: v("course"), type: forAll ? v("typeAll") : v("type"), title: v("title"), date: v("date") || null, time: v("time") || null, notes: v("notes") || null };
+      try {
+        let it;
+        if (forAll) {
+          if (!courseById[data.course]) throw new Error("That course has no syllabus loaded yet, so it can't take items for everyone. Pick another course, or add it just for you.");
+          const r = await api("POST", "/api/admin/items/add", { courseId: data.course, item: Object.assign({}, data, {
+            points: v("points") === "" ? null : Number(v("points")), mode: v("mode") || null, required: v("required") !== "false" }) });
+          courseById[data.course].items.push(r.item);
+          it = Object.assign({}, r.item, { kind: r.item.type, course: data.course });
+          items.push(it);
+        } else if (editId) {
+          const r = await api("PUT", "/api/me/items/" + encodeURIComponent(editId), data);
+          mine[mine.findIndex((x) => x.id === editId)] = r.item;
+          it = r.item;
+        } else {
+          it = await addMine(data);
+        }
+        indexItems();
+        const hidden = reveal(itemById[it.id]);
+        closeModal(); render();
+        toast((forAll ? "Added for everyone. You can undo it in Manage courses." : editId ? "Saved." : "Added to your planner.") + hidden);
+      } catch (x) { fail(x); }
+      return;
+    }
     if (f.matches("[data-team-create]")) {
       e.preventDefault();
       try {
@@ -1193,6 +1321,14 @@
     items, itemById, courseById, courseInfo, courseNum, KINDS, todayIso, done, facultyFor, REG,
     fmtDate, fmtDow, fmtTime, fmtPts, parseDate, iso,
     openItem: (id) => { if (itemById[id]) openModal({ item: itemById[id] }); },
+    /** Chat: add a private item for this student, tagged to a course (or PROGRAM). */
+    addMyItem: async (data) => {
+      const it = await addMine(data);
+      const hidden = reveal(it);
+      if ($("#modal").hidden) render();
+      return { item: it, hidden: !!hidden };
+    },
+    courseChoices: () => courseChoices().concat(["PROGRAM"]),
     notes,
     /** Save this student's note on an item ("append" adds a line; "replace" overwrites). */
     saveNote: async (id, text, mode) => {

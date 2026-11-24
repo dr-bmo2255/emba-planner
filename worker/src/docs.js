@@ -97,6 +97,56 @@ export async function editItem(request, env, user) {
   return json({ ok: true, item: it });
 }
 
+const ADD_TYPES = ["assignment", "exam", "reading", "case", "office"];
+
+/** Admin adds an item to a course for everyone: { courseId, item: { type, title, date, time, points, mode, required, notes } }. Undoable. */
+export async function addItem(request, env, user) {
+  requireAdmin(user);
+  const { courseId, item: x } = await body(request);
+  const key = "course:" + courseId;
+  const row = await env.DB.prepare("SELECT json FROM docs WHERE key = ?").bind(key).first();
+  if (!row) throw new HttpError(404, "That course has no syllabus data yet, so items can't be added to it for everyone.");
+  const c = JSON.parse(row.json);
+  if (!x || !ADD_TYPES.includes(x.type)) throw new HttpError(400, "Pick a type.");
+  const title = String(x.title || "").trim();
+  if (!title || title.length > 200) throw new HttpError(400, "Title is required (max 200 characters).");
+  const date = x.date || null, time = x.time || null;
+  if (date !== null && !isDate(date)) throw new HttpError(400, "Invalid date.");
+  if (time !== null && !isTime(time)) throw new HttpError(400, "Invalid time.");
+  const notes = x.notes == null || !String(x.notes).trim() ? null : String(x.notes).trim().slice(0, 1000);
+  // Ids never change once published (checkmarks are keyed by them), so make a fresh one that can't collide.
+  const it = { id: courseId.replace("MGT", "") + "-add-" + randomToken(6).toLowerCase().replace(/[^a-z0-9]/g, "x"), type: x.type, title, added: true };
+  if (date) it.date = date;
+  if (time) it.time = time;
+  if (x.type === "assignment" || x.type === "exam") {
+    const p = x.points === null || x.points === "" || x.points === undefined ? null : Number(x.points);
+    if (p !== null && (!isFinite(p) || p < 0 || p > 100)) throw new HttpError(400, "Points must be a percent from 0 to 100.");
+    it.points = p;
+    it.mode = ["individual", "group"].includes(x.mode) ? x.mode : null;
+  }
+  if (x.type !== "office") it.required = x.required !== false;
+  if (notes) it.notes = notes;
+  c.items = c.items || [];
+  c.items.push(it);
+  await writeDoc(env, user, key, JSON.stringify(c), "Add item to " + c.code + ": " + title);
+  return json({ ok: true, item: it });
+}
+
+/** Admin removes one item for everyone. Undoable from the change history. */
+export async function deleteItem(request, env, user) {
+  requireAdmin(user);
+  const { courseId, itemId } = await body(request);
+  const key = "course:" + courseId;
+  const row = await env.DB.prepare("SELECT json FROM docs WHERE key = ?").bind(key).first();
+  if (!row) throw new HttpError(404, "Course not found.");
+  const c = JSON.parse(row.json);
+  const it = (c.items || []).find((i) => i.id === itemId);
+  if (!it) throw new HttpError(404, "Item not found.");
+  c.items = c.items.filter((i) => i.id !== itemId);
+  await writeDoc(env, user, key, JSON.stringify(c), "Delete from " + c.code + ": " + it.title);
+  return json({ ok: true });
+}
+
 export async function removeCourse(request, env, user) {
   requireAdmin(user);
   const { id } = await body(request);

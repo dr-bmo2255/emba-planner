@@ -4,8 +4,9 @@
 //       optional &types=…&req=…&mode=… (same values as the planner's menus) &download=1
 //   GET /cal/<token>/team/<teamId>.ics             a team's meetings (members only)
 import { loadAll } from "./docs.js";
+import { myItems } from "./me.js";
 
-const TYPES = ["assignment", "exam", "case", "reading", "session", "colloquium", "office", "event"];
+const TYPES = ["assignment", "exam", "case", "reading", "session", "colloquium", "office", "event", "todo"];
 const DUE = new Set(["assignment", "exam"]);
 const ICS_HEADERS = { "content-type": "text/calendar; charset=utf-8", "cache-control": "private, max-age=600" };
 
@@ -25,7 +26,9 @@ export async function handleCalendar(request, env) {
     ]);
     ics = buildTeamIcs(team, meetings.results, skips.results);
   } else {
-    ics = buildIcs(await loadAll(env), url.searchParams);
+    // The feed is personal, so it also carries this student's own items (each under its course).
+    const [data, mine] = await Promise.all([loadAll(env), myItems(env, user.id)]);
+    ics = buildIcs(data, url.searchParams, mine);
   }
   const headers = { ...ICS_HEADERS };
   if (url.searchParams.get("download") === "1") headers["content-disposition"] = 'attachment; filename="emba-planner.ics"';
@@ -104,11 +107,12 @@ function buildTeamIcs(team, meetings, skips) {
   return L.map(fold).join("\r\n") + "\r\n";
 }
 
-function buildIcs(data, q) {
+function buildIcs(data, q, mine) {
   const list = (k, all) => { const v = q.get(k); return new Set(v ? v.split(",").map((s) => s.trim()).filter(Boolean) : all); };
   const types = list("types", TYPES), req = list("req", ["required", "optional"]), mode = list("mode", ["individual", "group", "unspecified"]);
   const courseFilter = q.get("courses") ? list("courses", []) : null;
   const { items, info } = collectItems(data);
+  (mine || []).forEach((x) => items.push({ ...x, kind: x.type, title: x.title + " (mine)" }));
   const keep = items.filter((it) => it.date && types.has(it.kind) && (!courseFilter || courseFilter.has(it.course)) &&
     (!["assignment", "exam", "reading", "case"].includes(it.kind) || req.has(it.required === false ? "optional" : "required")) &&
     (!DUE.has(it.kind) || mode.has(it.mode || "unspecified")));

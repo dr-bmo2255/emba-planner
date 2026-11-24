@@ -584,3 +584,10 @@ details.admin-edit form { margin-top: 10px; }
 
 .credit { display: block; margin-top: 6px; color: var(--ink-2); font-weight: 600; }
 .unofficial { display: inline-block; vertical-align: middle; font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--warn); background: var(--warn-bg); border-radius: 999px; padding: 2px 8px; }
+
+/* Your own items */
+.mine-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; vertical-align: 1px; background: #f1ecfa; color: #5b2ca0; }
+.tag.t-todo { background: #eef0f3; color: #3c4757; }
+.btn.danger { color: #a12a1b; }
+.btn.danger:hover { border-color: #a12a1b; }
+.meet-form [hidden] { display: none !important; }

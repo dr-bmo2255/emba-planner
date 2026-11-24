@@ -58,6 +58,11 @@ async function route(request, env, ctx, user, path) {
   if (path === "/api/me/courses" && M === "PUT") return await me.setMyCourses(request, env, user);
   if (path === "/api/me/notes" && M === "PUT") return await me.setNote(request, env, user);
   if (path === "/api/me/cal-token" && M === "POST") return await me.resetCalToken(env, user);
+  if (path === "/api/me/items" && M === "POST") return await me.addMyItem(request, env, user);
+  if ((m = path.match(/^\/api\/me\/items\/(p-[\w-]+)$/))) {
+    if (M === "PUT") return await me.editMyItem(request, env, user, m[1]);
+    if (M === "DELETE") return await me.deleteMyItem(env, user, m[1]);
+  }
 
   if (path === "/api/teams" && M === "GET") return await teams.myTeams(env, user);
   if (path === "/api/teams" && M === "POST") return await teams.createTeam(request, env, user);
@@ -84,6 +89,8 @@ async function route(request, env, ctx, user, path) {
     if (path === "/api/admin/publish" && M === "POST") return await docs.publishCourse(request, env, user);
     if (path === "/api/admin/remove" && M === "POST") return await docs.removeCourse(request, env, user);
     if (path === "/api/admin/items/edit" && M === "POST") return await docs.editItem(request, env, user);
+    if (path === "/api/admin/items/add" && M === "POST") return await docs.addItem(request, env, user);
+    if (path === "/api/admin/items/delete" && M === "POST") return await docs.deleteItem(request, env, user);
     if (path === "/api/admin/history" && M === "GET") return await docs.history(env, user);
     if (path === "/api/admin/undo" && M === "POST") return await docs.undo(request, env, user);
     if (path === "/api/admin/tokens" && M === "GET") return await docs.listTokens(env, user);

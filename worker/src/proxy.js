@@ -1,10 +1,10 @@
 // POST /v1/messages: the "Ask the Planner" chat (signed-in users only). Forwards to Anthropic with
 // the key held here, so no key ever lives in the browser. The safety harness (guard.js) runs first;
-// then the model is forced, max_tokens capped, only the save_note client tool allowed, betas allowlisted.
+// then the model is forced, max_tokens capped, only the chat's client tools (save_note, add_my_item) allowed, betas allowlisted.
 import { checkChat, withRules } from "./guard.js";
 
 const ALLOWED_BETAS = new Set(["server-side-fallback-2026-07-01"]);
-const ALLOWED_TOOLS = new Set(["save_note"]);
+const ALLOWED_TOOLS = new Set(["save_note", "add_my_item"]);
 
 export async function handleProxy(request, env, cors, user) {
   cors = cors || {};

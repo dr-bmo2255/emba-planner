@@ -392,6 +392,7 @@ function plannerContext() {
     if (it.location) det.push(it.location);
     if (it.topics && it.topics.length) det.push("topics: " + it.topics.join("; "));
     if (it.speaker) det.push("speaker: " + it.speaker.speaker + (it.speaker.title ? ", " + it.speaker.title : ""));
+    if (it.mine) det.push("the student's own item (only they see it)");
     if (it.notes) det.push(it.notes);
     if (it.verify) det.push("VERIFY: " + it.verify);
     if (det.length) f.push(det.join(" / "));
@@ -408,6 +409,16 @@ function getSystem() {
 Answer from the planner data below; it was extracted from the course syllabi and the EMBA office's master schedule. All times are US Eastern. Readings and cases are due by the start of the class session listed. If the data doesn't answer the question, say so plainly and suggest checking Canvas or asking the professor or TA. Don't guess dates, points, or links. When an item carries a VERIFY note, mention that caveat. The user's message starts with today's date and the ids they've marked complete; use them for "upcoming", "left", or "overdue" questions.
 
 The student can ask you to save a personal note on a planner item ("note on Competitor HW3: …", "remind me on the Spotify case that …"). Use the save_note tool for that: pick the item id from the planner data that clearly matches what they named. If two or more items could match, ask which one (list them with their [[id]] links) instead of guessing. Use mode "append" unless they ask to replace or overwrite the note. Save the note text close to their words. After saving, confirm in one line with the item's [[id]] link. Their existing notes are listed in their message.
+
+The student can also ask you to add their own item to the planner ("add a study session for the 410 final", "remind me to book the hotel for the May weekend"). Use the add_my_item tool. Only they will see it, and it appears in their planner and calendar feeds. Get it organized correctly before saving:
+1. **Course:** every item is tagged to a course. If the course isn't clear from what they said, ask which one, listing their likely courses by number and name (from "Courses you can tag" below). Use PROGRAM only for things that aren't about one course (travel, hotel, program events), and say so.
+2. **Type:** assignment, exam, reading, case, or to-do/reminder. Infer it when obvious ("study for the final" is a to-do; "read chapter 4" is a reading); otherwise ask.
+3. **Title:** short and clear, close to their words, e.g. "Study group: 410 final review".
+4. **Date and time:** ask for the date if they didn't give one (relative dates like "next Friday" are fine: work them out from today's date and say the actual date). Ask whether there's a time or it's all day. If they truly don't know the date yet, it can be saved without one.
+5. **Notes:** only if they gave extra details.
+Ask only for what's missing, and put your questions in one short message (a numbered list is fine). Before saving, show a one-line summary (course, type, title, date and time) and ask them to confirm. Call add_my_item only after they say yes. After saving, confirm in one line with the new item's [[id]] link. Never add items for the whole class; if they want that, tell them an admin can do it from ＋ Add item.
+
+Courses you can tag: ${A.courseChoices().map((id) => id === "PROGRAM" ? "PROGRAM (Program / no course)" : id + " (" + A.courseInfo(id).code + " " + A.courseInfo(id).name + ")").join("; ")}
 
 Keep replies short and scannable: lead with the direct answer, then a compact bulleted list if there are several items. When you mention a specific planner item, put its id in double square brackets right after it, e.g. "HW2 [[410-hw2]]"; the app turns those into clickable links. You may use **bold**, bullet lists, and Markdown links to URLs that appear in the data. No tables or headings.
 
@@ -464,8 +475,40 @@ const SAVE_NOTE_TOOL = {
   }
 };
 
+const ADD_ITEM_TOOL = {
+  name: "add_my_item",
+  description: "Add a private item to the signed-in student's own planner, tagged to one course (or PROGRAM for no particular course). Only this student sees it. Call only after the student has confirmed the course, type, title, and date.",
+  strict: true,
+  input_schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["course", "type", "title", "date", "time", "notes"],
+    properties: {
+      course: { type: "string", description: "Course id such as MGT410 (from 'Courses you can tag'), or PROGRAM for no particular course." },
+      type: { type: "string", enum: ["assignment", "exam", "reading", "case", "todo"], description: "todo = a to-do or reminder." },
+      title: { type: "string", description: "Short title, close to the student's words." },
+      date: { anyOf: [{ type: "string", format: "date" }, { type: "null" }], description: "YYYY-MM-DD, or null if the student doesn't know the date yet." },
+      time: { anyOf: [{ type: "string" }, { type: "null" }], description: "HH:MM 24-hour US Eastern, or null for all day / no time." },
+      notes: { anyOf: [{ type: "string" }, { type: "null" }], description: "Extra details the student gave, or null." }
+    }
+  }
+};
+
+async function addItemTool(block, fail) {
+  const inp = block.input || {};
+  if (!A.courseChoices().includes(inp.course)) return fail("Unknown course " + inp.course + ". Use an id from 'Courses you can tag', or ask the student which course.");
+  try {
+    const r = await A.addMyItem({ course: inp.course, type: inp.type, title: inp.title, date: inp.date || null, time: inp.time || null, notes: inp.notes || null });
+    return { type: "tool_result", tool_use_id: block.id, content: "Added as [" + r.item.id + "]: " + A.courseInfo(r.item.course).code + " · " + A.KINDS[r.item.kind].tag + " · " + r.item.title +
+      " · " + (r.item.date || "no date") + (r.item.time ? " " + r.item.time : "") + (r.hidden ? ". It's outside the dates the planner is showing; they can choose Full year to see it." : "") };
+  } catch (e) {
+    return fail("Couldn't add it: " + e.message);
+  }
+}
+
 async function runTool(block) {
   const fail = (m) => ({ type: "tool_result", tool_use_id: block.id, is_error: true, content: m });
+  if (block.name === "add_my_item") return addItemTool(block, fail);
   if (block.name !== "save_note") return fail("Unknown tool.");
   const inp = block.input || {};
   if (typeof inp.item_id !== "string" || typeof inp.text !== "string" || !inp.text.trim()) return fail("item_id and a non-empty text are required.");
@@ -497,7 +540,7 @@ async function askClaude(q) {
         model: CFG.model,
         max_tokens: 16000,
         system: [{ type: "text", text: getSystem(), cache_control: { type: "ephemeral" } }],
-        tools: [SAVE_NOTE_TOOL],
+        tools: [SAVE_NOTE_TOOL, ADD_ITEM_TOOL],
         output_config: { effort: "low" },
         // On a safety-classifier decline, the API reruns the request on a fallback model.
         betas: ["server-side-fallback-2026-07-01"],
