@@ -18,6 +18,9 @@ import { handleProxy } from "./proxy.js";
 import { handleCalendar } from "./calendar.js";
 import { extractCourse, fetchSource } from "./extract.js";
 
+// Fixed by the "key" in extension/manifest.json.
+const SYLLABUS_FINDER = "chrome-extension://jbckcagnpiclkbpbhkijlgdnilokfnjg";
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -28,7 +31,9 @@ export default {
 
       // Refuse cross-site writes (cookies are SameSite=Lax too; this is belt and braces).
       const origin = request.headers.get("Origin");
-      if (request.method !== "GET" && origin && origin !== url.origin) throw new HttpError(403, "Cross-site request refused.");
+      // The Syllabus Finder extension (extension/) may write to its two endpoints, using the admin's own sign-in.
+      const finder = origin === SYLLABUS_FINDER && (path === "/api/inbox" || path === "/api/admin/canvas/syllabi");
+      if (request.method !== "GET" && origin && origin !== url.origin && !finder) throw new HttpError(403, "Cross-site request refused.");
 
       if (path === "/api/auth/start" && request.method === "POST") return await startLogin(request, env);
       if (path === "/api/auth/verify" && request.method === "POST") return await verifyLogin(request, env);
@@ -101,6 +106,7 @@ async function route(request, env, ctx, user, path) {
     if (path === "/api/admin/openq" && M === "POST") return await docs.setDismissed(request, env);
     if (path === "/api/admin/canvas" && M === "GET") return await canvas.getCanvas(env);
     if (path === "/api/admin/canvas/report" && M === "POST") return await canvas.putReport(request, env);
+    if (path === "/api/admin/canvas/syllabi" && M === "POST") return await canvas.putSyllabi(request, env);
     if (path === "/api/admin/canvas/seen" && M === "POST") return await canvas.markSeen(request, env);
     if (path === "/api/admin/canvas/archive" && M === "GET") return await canvas.archive(env);
     if ((m = path.match(/^\/api\/admin\/canvas\/archive\/(\d+)$/)) && M === "GET") return await canvas.archivedReport(env, m[1]);

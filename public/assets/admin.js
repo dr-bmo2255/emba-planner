@@ -3,7 +3,7 @@
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.min.mjs";
 const PDFJS_WORKER = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.worker.min.mjs";
 
-import { $, esc, fmtDate, fmtWhen, msg, call, adminGate } from "./admin-common.js?v=2026-12-22a";
+import { $, esc, fmtDate, fmtWhen, msg, call, adminGate } from "./admin-common.js?v=2026-12-22b";
 
 const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local
 const E = await adminGate();
@@ -175,16 +175,23 @@ function returnedFrom() {
 async function loadCanvas() {
   let data;
   try { data = await (await call("admin/canvas")).json(); } catch (e) { return; }
-  const r = data.report;
-  if (!r) return;
+  if (!data.report && !data.ext) return;
+  const r = data.report || { syllabi: [], dates: [], newItems: [], notes: [] }, ext = data.ext || { syllabi: [], notes: [] };
   const seen = new Set(data.seen);
-  const syl = r.syllabi.filter((x) => !seen.has(x.key));
+  // Both checks may find the same PDF (same key); keep the one uploaded last, since uploads expire after 7 days.
+  const byKey = new Map();
+  [[r, r.checkedAt], [ext, ext.checkedAt]].forEach(([from, at]) => from.syllabi.forEach((x) => {
+    const had = byKey.get(x.key), t = Date.parse(x.uploadedAt || at);
+    if (!had || t >= had.t) byKey.set(x.key, { x, t });
+  }));
+  const syl = [...byKey.values()].map((v) => v.x).filter((x) => !seen.has(x.key));
   // A date row goes away by itself once the planner item matches Canvas ("YYYY-MM-DD HH:MM").
   const plannerWhen = (id) => { for (const c of Object.values(current)) { const it = c.items.find((i) => i.id === id); if (it) return [it.date, it.time].filter(Boolean).join(" "); } return null; };
   const dates = r.dates.filter((x) => !seen.has(x.key) && !(x.itemId && x.canvas && plannerWhen(x.itemId) === x.canvas));
   const fresh = r.newItems.filter((x) => !seen.has(x.key));
   const age = Math.round((Date.now() - Date.parse(r.checkedAt)) / 864e5);
-  $("#canvasWhen").textContent = "Checked " + fmtWhen(r.checkedAt) + (age > 8 ? " · overdue, the weekly check may not be running" : "");
+  $("#canvasWhen").textContent = [r.checkedAt ? "Dates checked " + fmtWhen(r.checkedAt) + (age > 8 ? " (overdue, the weekly check may not be running)" : "") : "",
+    ext.checkedAt ? "Syllabi checked " + fmtWhen(ext.checkedAt) : ""].filter(Boolean).join(" · ");
   const color = (c) => (REG[c] || {}).color || "#00356b";
   const row = (x, label, sub, btns) => `<div class="crow" style="--c:${color(x.course)}"><i class="sw"></i>
     <div class="cname"><b>${esc(label)}</b><span>${sub}</span></div>${btns}</div>`;
@@ -200,9 +207,11 @@ async function loadCanvas() {
     (x.itemId ? `<a class="btn btn-ghost btn-sm" href="./?item=${encodeURIComponent(x.itemId)}&from=admin">Open</a>` : "") + dismiss(x))).join("");
   if (fresh.length) h += "<h3>In Canvas, not in the planner</h3>" + fresh.map((x) => row(x, (x.course || "") + " · " + x.title,
     "Due " + esc(x.due || "date not set") + canvasLink(x), dismiss(x))).join("");
-  if (r.notes.length) h += `<div class="warn-box">${r.notes.map((n) => esc(n)).join("<br>")}</div>`;
+  const notes = r.notes.concat(ext.notes);
+  if (notes.length) h += `<div class="warn-box">${notes.map((n) => esc(n)).join("<br>")}</div>`;
   $("#canvasBody").innerHTML = h || '<p class="muted">✓ Everything in Canvas matches the planner.</p>';
   $("#canvasCard").hidden = false;
+  if (location.hash === "#canvasCard") { $("#canvasCard").scrollIntoView({ block: "start" }); history.replaceState(null, "", location.pathname + location.search); }
 }
 $("#canvasCard").addEventListener("click", async (e) => {
   const d = e.target.closest("[data-seen]"), go = e.target.closest("[data-seen-go]");

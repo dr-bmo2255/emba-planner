@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Syllabus Finder</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <b>Syllabus Finder</b>
+    <label class="wood" title="Background"><input type="range" id="wood" min="0" max="3" step="1" aria-label="Wood background"><span id="woodName"></span></label>
+  </header>
+  <main>
+    <section id="status" aria-live="polite"></section>
+    <div id="found"></div>
+    <button id="check">Check now</button>
+    <fieldset>
+      <legend>Schedule</legend>
+      <select id="every" aria-label="How often"><option value="week">Weekly</option><option value="day">Daily</option></select>
+      <select id="day" aria-label="Day"></select>
+      <select id="hour" aria-label="Time"></select>
+    </fieldset>
+    <p class="small" id="next"></p>
+    <p class="small"><a href="https://y-emba.org/admin#canvasCard" target="_blank">Review in the planner</a> · <a href="https://yale.instructure.com/" target="_blank">Canvas</a></p>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

@@ -15,6 +15,7 @@ Run locally (codes show on screen; `.dev.vars` makes test.admin@yale.edu the adm
 - `public/`: `index.html` + `assets/app.js` (planner), `signin.js`, `teams.js` (Teams view + meeting
   recurrence, must match calendar.js RRULE logic), `assistant.js` (chat), admin pages: `admin.html` + `admin.js` (courses), `admin-people.html` + `admin-people.js` (accounts, admins, teams), shared `admin-common.js`
 - Weekly Canvas check: `.claude/skills/canvas-check/SKILL.md`, run by a local scheduled task with Claude in Chrome; reads Canvas read-only, uploads syllabus PDFs to `/api/inbox`, posts `/api/admin/canvas/report` with the admin key in `~/.config/emba-planner/planner-key`. Shown as "From Canvas" on admin.html
+- Syllabus Finder (`extension/`, Chrome MV3, loaded unpacked): on a schedule, reads Canvas (GET only) for syllabus PDFs, uploads to `/api/inbox`, posts `/api/admin/canvas/syllabi` with the admin's own planner sign-in; its fixed id is allowed in `index.js`. `core.js` has no Chrome APIs so Node can test it: `node --test tools/syllabus-finder.test.mjs`
 - Layout tiers in `assets/styles.css`: laptop >= 1024, tablet 601-1023, phone <= 600
 - New courses start on: a course's first publish adds it to every saved `my_courses` list (`docs.publishCourse`), and app.js turns on any syllabus not in `prefs.knownSyllabi`
 - Next-syllabus reminder (admins): `syllabusReminder` in `data.js`, shown on the planner and on admin.html from 2 weeks before the first class of a course with no syllabus; dismissals share the `openq` list

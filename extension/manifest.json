@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "EMBA Planner: Syllabus Finder",
+  "version": "1.0.0",
+  "description": "Checks Canvas on a schedule for new or changed syllabi and sends them to the EMBA Planner for review. Read-only in Canvas.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw3CucBVSMOt1JWLiafugg7JMkOdz3Ma6juxRoPpCc6qGvgdumA/WX+rWSyVgz1Ihq+3X3Ro/Pe0QFsA8wzJEGD10DRxNpWkTS9yvhf+ispJI3S+iFnmOEV22VuN3caK0d4L4Mw8c8n4mCzky2IKImfbqQBT42n0lRHXD4EJji5Di0fezC7+2Xd03Qm/svy2PdYoLBQct09XuLH18ZEgYPEOxSTrQ/M5BoTBYVqoRu55qa9hfgcs8qaqBFEY0cgV0MkwbF7ySEowX0lIsrbtWZkecJAjiraM1DbFtEqO0LwZHl6bXcfYVE8wwcOfwQrJ/aVVL3gdHQD0FVjdltH3wFwIDAQAB",
+  "minimum_chrome_version": "120",
+  "permissions": ["alarms", "notifications", "storage"],
+  "host_permissions": [
+    "https://yale.instructure.com/*",
+    "https://*.inscloudgate.net/*",
+    "https://y-emba.org/*"
+  ],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_icon": { "48": "icons/48.png", "128": "icons/128.png" } },
+  "icons": { "48": "icons/48.png", "128": "icons/128.png" }
+}

@@ -5,6 +5,7 @@
 import { HttpError, json, body, nowIso } from "./util.js";
 
 const REPORT = "canvas:report";
+const EXT = "canvas:ext"; // the Syllabus Finder extension's latest findings, kept apart so neither check overwrites the other
 const SEEN = "canvas:seen";
 const MAX_SEEN = 1000;
 
@@ -17,6 +18,13 @@ function unique(arr) {
   return arr.filter((x) => x.key && !seen.has(x.key) && seen.add(x.key));
 }
 
+const cleanSyllabi = (v) => list(v, 40).map((x) => ({
+  key: s(x.key, 100), course: s(x.course, 12), title: s(x.title, 200), status: x.status === "changed" ? "changed" : "new",
+  canvasUrl: /^https:\/\//.test(x.canvasUrl || "") ? s(x.canvasUrl, 400) : null, inboxId: /^[a-z0-9-]{36}$/.test(x.inboxId || "") ? x.inboxId : null, note: s(x.note, 400),
+  updated: s(x.updated, 40), // when Canvas says the file was last uploaded or replaced
+  uploadedAt: s(x.uploadedAt, 40) // when the PDF went to the inbox (kept 7 days)
+}));
+
 /** Keeps only the fields the Courses page shows, with length caps. Each report replaces the last one. */
 function cleanReport(r) {
   if (!r || typeof r !== "object") throw new HttpError(400, "Report must be a JSON object.");
@@ -24,11 +32,7 @@ function cleanReport(r) {
     checkedAt: s(r.checkedAt, 40) || nowIso(),
     receivedAt: nowIso(),
     canvasCourses: list(r.canvasCourses, 40).map((c) => ({ code: s(c.code, 40), name: s(c.name, 160), url: s(c.url, 400) })),
-    syllabi: list(r.syllabi, 40).map((x) => ({
-      key: s(x.key, 100), course: s(x.course, 12), title: s(x.title, 200), status: x.status === "changed" ? "changed" : "new",
-      canvasUrl: s(x.canvasUrl, 400), inboxId: /^[a-z0-9-]{36}$/.test(x.inboxId || "") ? x.inboxId : null, note: s(x.note, 400),
-      updated: s(x.updated, 40) // when Canvas says the file was last uploaded or replaced
-    })),
+    syllabi: cleanSyllabi(r.syllabi),
     dates: list(r.dates, 200).map((x) => ({
       key: s(x.key, 160), itemId: s(x.itemId, 80), course: s(x.course, 12), title: s(x.title, 200),
       planner: s(x.planner, 40), canvas: s(x.canvas, 40), canvasUrl: s(x.canvasUrl, 400)
@@ -43,8 +47,17 @@ function cleanReport(r) {
 }
 
 export async function getCanvas(env) {
-  const [report, seen] = await Promise.all([env.INBOX.get(REPORT, "json"), env.INBOX.get(SEEN, "json")]);
-  return json({ report: report || null, seen: seen || [] });
+  const [report, seen, ext] = await Promise.all([env.INBOX.get(REPORT, "json"), env.INBOX.get(SEEN, "json"), env.INBOX.get(EXT, "json")]);
+  return json({ report: report || null, seen: seen || [], ext: ext || null });
+}
+
+/** Syllabus Finder extension: { checkedAt, syllabi, notes }. Each check replaces its last one. */
+export async function putSyllabi(request, env) {
+  const r = await body(request);
+  if (!r || !Array.isArray(r.syllabi)) throw new HttpError(400, "Missing syllabi.");
+  const ext = { checkedAt: s(r.checkedAt, 40) || nowIso(), syllabi: unique(cleanSyllabi(r.syllabi)), notes: list(r.notes, 20).map((n) => s(n, 500)) };
+  await env.INBOX.put(EXT, JSON.stringify(ext));
+  return json({ ok: true, syllabi: ext.syllabi.length });
 }
 
 export async function putReport(request, env) {
