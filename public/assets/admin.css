@@ -114,3 +114,4 @@ details.logbox details.logbox { margin: 6px 0; }
 .crow.q-off { opacity: .55; }
 .q-toggle { margin: 10px 0 0; font-size: 13px; }
 .q-toggle .linkish { border: 0; background: none; color: var(--yale-blue); font: inherit; font-weight: 600; cursor: pointer; padding: 0; }
+.next-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; }

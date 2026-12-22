@@ -189,6 +189,13 @@
   // A course added after the user last visited should show up, not stay hidden.
   const seen = new Set(load(STORE_PREFS, {}).knownCourses || []);
   coursesWithItems.forEach((id) => { if (!seen.has(id) && defaultCourses().includes(id)) prefs.courses.add(id); });
+  // A course can have class dates (so it's "known") long before its syllabus arrives. When the syllabus is
+  // added, turn the course on. Browsers that predate this list start from the syllabi loaded in fall 2026.
+  const withSyllabus = courses.map((c) => c.id);
+  const firstVisit = !load(STORE_PREFS, null);
+  const knownSyllabi = load(STORE_PREFS, {}).knownSyllabi || ["MGT407", "MGT409", "MGT410", "MGT411", "MGT412", "MGT422", "MGT699"];
+  const newCourses = withSyllabus.filter((id) => !knownSyllabi.includes(id) && defaultCourses().includes(id));
+  newCourses.forEach((id) => prefs.courses.add(id));
   // Likewise a new type (e.g. "My to-dos"): show it unless the user already turned it off.
   const knownKinds = load(STORE_PREFS, {}).knownKinds || Object.keys(KINDS).filter((k) => k !== "todo");
   Object.keys(KINDS).forEach((k) => { if (!knownKinds.includes(k)) prefs.kinds.add(k); });
@@ -211,7 +218,7 @@
     save(STORE_PREFS, {
       view: prefs.view, kinds: [...prefs.kinds], req: [...prefs.req], mode: [...prefs.mode],
       courses: [...prefs.courses], range: prefs.range, hideDone: prefs.hideDone, month: prefs.month,
-      compact: prefs.compact, knownCourses: coursesWithItems, knownKinds: Object.keys(KINDS)
+      compact: prefs.compact, knownCourses: coursesWithItems, knownKinds: Object.keys(KINDS), knownSyllabi: withSyllabus
     });
   }
   function setDone(id, on) {
@@ -1274,7 +1281,7 @@
     if (a === "courses") {
       const ids = Object.keys(REG).filter((id) => /^MGT\d{3}$/.test(id)).sort((x, y) => (courseById[x] ? 0 : 1) - (courseById[y] ? 0 : 1) || x.localeCompare(y));
       const box = (id) => '<label class="dd-opt"><input type="checkbox" name="c" value="' + id + '"' + (!myCourses || myCourses.includes(id) ? " checked" : "") + '><i class="dd-swatch" style="background:' + courseInfo(id).color + '"></i><span class="dd-label">' + esc(courseNum(id) + " " + courseInfo(id).name) + "</span></label>";
-      openModal({ color: "var(--yale-blue)", html: '<h3 id="modal-title">My courses</h3><p class="muted-p">Pick the courses you\'re taking. The planner, the cards, and your calendar choices start from these. In the second year, when not everyone takes the same electives, this keeps your view clean.</p>' +
+      openModal({ color: "var(--yale-blue)", html: '<h3 id="modal-title">My courses</h3><p class="muted-p">Pick the courses you\'re taking. The planner, the cards, and your calendar choices start from these. In the second year, when not everyone takes the same electives, this keeps your view clean. When a new course is added to the planner it starts out on; uncheck it here if you\'re not taking it.</p>' +
         '<form data-courses-form><div class="dd-quick"><button type="button" onclick="this.form.querySelectorAll(\'input[name=c]\').forEach(x=>x.checked=true)">Select all</button><button type="button" onclick="this.form.querySelectorAll(\'input[name=c]\').forEach(x=>x.checked=false)">Clear</button></div>' +
         '<div class="courses-pick">' + ids.map(box).join("") + "</div>" +
         '<div class="pv-actions"><button class="btn" type="submit">Save</button><span class="form-msg"></span></div></form>' });
@@ -1349,6 +1356,27 @@
   $("#updated").textContent = "Schedule data last updated " + fmtDate(lastUpdate) + ", " + lastUpdate.slice(0, 4) + ".";
   renderFilters();
   render();
+  if (newCourses.length && !firstVisit) toast("New in the planner: " + newCourses.map((id) => courseNum(id) + " " + courseInfo(id).name).join(", ") + ". Already turned on for you.");
+
+  // Admins: 2 weeks before a course starts without a syllabus, prompt to look for it (also on Manage courses).
+  async function renderSyllabusReminder() {
+    const el = $("#adminPrompt");
+    if (ME.role !== "admin" || !syllabusReminder(D, todayIso)) { el.hidden = true; return; }
+    let r;
+    try { r = syllabusReminder(D, todayIso, new Set((await api("GET", "/api/admin/openq")).keys)); } catch (e) { return; }
+    el.hidden = !r;
+    if (!r) return;
+    el.innerHTML = '<div class="ap-text"><b>🔎 Time to look for the next syllabus</b><span>' +
+      (r.last ? esc(courseNum(r.last.id) + " " + r.last.name + (r.last.last < todayIso ? " ended " : " has its final session ") + fmtDate(r.last.last)) + ", and the class schedule lists nothing after it. Check Canvas for what's next."
+        : esc(r.missing.map((c) => courseNum(c.id) + " " + c.name + (c.first < todayIso ? " started " : " starts ") + fmtDate(c.first)).join("; ")) + ". No syllabus in the planner yet.") + "</span></div>" +
+      '<div class="ap-actions"><a class="btn" href="admin.html#nextCard">Find syllabi</a><button class="btn btn-ghost" id="apDismiss">Dismiss</button></div>';
+    $("#apDismiss").addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try { for (const key of r.keys) await api("POST", "/api/admin/openq", { key, dismissed: true }); el.hidden = true; }
+      catch (x) { e.target.disabled = false; toast(x.message); }
+    });
+  }
+  renderSyllabusReminder();
   const params = new URLSearchParams(location.search);
   const itemParam = params.get("item");
   if (itemParam && itemById[itemParam]) {

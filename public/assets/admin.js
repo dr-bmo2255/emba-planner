@@ -3,7 +3,7 @@
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.min.mjs";
 const PDFJS_WORKER = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.worker.min.mjs";
 
-import { $, esc, fmtDate, fmtWhen, msg, call, adminGate } from "./admin-common.js?v=2026-11-23a";
+import { $, esc, fmtDate, fmtWhen, msg, call, adminGate } from "./admin-common.js?v=2026-12-22a";
 
 const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local
 const E = await adminGate();
@@ -54,6 +54,7 @@ async function loadCourses() {
   const [data] = await Promise.all([call("data").then((r) => r.json()), loadDismissed()]);
   current = Object.fromEntries(data.courses.map((c) => [c.id, c]));
   renderOpenQuestions();
+  renderNext(data);
   const sel = $("#courseHint");
   const keep = sel.value;
   sel.innerHTML = '<option value="">Detect automatically</option>' + Object.entries(REG).filter(([id]) => id !== "PROGRAM")
@@ -80,6 +81,37 @@ $("#courseList").addEventListener("click", async (e) => {
     flash(`Removed ${c.code}.`);
     loadCourses(); loadHistory();
   } catch (err) { b.disabled = false; alert("Couldn't remove: " + err.message); }
+});
+
+// ---------------------------------------------------------------- a course starts soon: find its syllabus
+let nextKeys = [];
+function renderNext(data) {
+  const r = window.syllabusReminder(data, today, dismissedQs);
+  $("#nextCard").hidden = !r;
+  if (!r) return;
+  nextKeys = r.keys;
+  $("#nextWhy").textContent = r.last
+    ? `${r.last.code} ${r.last.name} ${r.last.last < today ? "ended" : "has its final session"} ${fmtDate(r.last.last)}, and the class schedule lists nothing after it. Look in Canvas for the next courses.`
+    : "Starting within 2 weeks (or already started) with no syllabus in the planner. Look in Canvas, then add it here.";
+  $("#nextList").innerHTML = r.missing.map((c) => `<div class="crow" style="--c:${(REG[c.id] || {}).color || "#00356b"}"><i class="sw"></i>
+    <div class="cname"><b>${esc(c.code + " " + c.name)}</b><span>${c.first < today ? "Started" : "First class"} ${esc(fmtDate(c.first))}</span></div>
+    <button class="btn btn-sm" data-next="${esc(c.id)}">Add syllabus</button></div>`).join("");
+  if (location.hash === "#nextCard") { $("#nextCard").scrollIntoView({ block: "start" }); history.replaceState(null, "", location.pathname + location.search); }
+}
+$("#nextList").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-next]");
+  if (!b) return;
+  $("#courseHint").value = b.dataset.next;
+  $("#addCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("#drop").focus({ preventScroll: true });
+});
+$("#nextDismiss").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  try {
+    for (const key of nextKeys) { await call("admin/openq", { key, dismissed: true }); dismissedQs.add(key); }
+    $("#nextCard").hidden = true;
+  } catch (err) { alert(err.message); }
+  e.target.disabled = false;
 });
 
 // ---------------------------------------------------------------- open questions

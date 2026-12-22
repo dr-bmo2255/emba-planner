@@ -39,6 +39,9 @@ export async function publishCourse(request, env, user) {
   const existing = await env.DB.prepare("SELECT 1 FROM docs WHERE key = ?").bind("course:" + c.id).first();
   const src = c.source && (c.source.url || c.source.file) ? ", from " + (c.source.url || c.source.file) : "";
   await writeDoc(env, user, "course:" + c.id, JSON.stringify(c), (existing ? "Update " : "Add ") + c.code + " " + c.name + src);
+  // A new course starts out on for everyone, including students who saved a "My courses" list before it existed.
+  if (!existing) await env.DB.prepare("UPDATE user_settings SET my_courses = json_insert(my_courses, '$[#]', ?1) WHERE my_courses IS NOT NULL AND NOT EXISTS (SELECT 1 FROM json_each(user_settings.my_courses) WHERE value = ?1)")
+    .bind(c.id).run();
   return json({ ok: true });
 }
 
